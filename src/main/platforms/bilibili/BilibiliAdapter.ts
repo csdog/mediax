@@ -3,7 +3,7 @@ import { supportedKinds as platformKinds } from "../../../shared/content";
 import type { Target, Task, TaskTarget } from "../../../shared/models";
 import { openKindEditor, submitKindEditor } from "../editor";
 import { NeedsUser, type Publisher } from "../Publisher";
-import { replaceText, requireFile, requireVideo, selectAll, waitUntil } from "../form";
+import { replaceText, requireVideo, selectAll, waitUntil } from "../form";
 import { postTitle } from "../postText";
 import { readBilibiliProfile } from "../../accounts/bilibiliProfile";
 
@@ -47,10 +47,21 @@ export class BilibiliAdapter implements Publisher {
     }
     const video = requireVideo(task, "哔哩哔哩");
     const page = await this.page();
-    await page.goto(uploadUrl, { waitUntil: "domcontentloaded", timeout: 90000 });
+    await page.goto(uploadUrl, { waitUntil: "load", timeout: 90000 });
     if (loggedOut(page.url())) throw new NeedsUser("请先在账号浏览器中登录 哔哩哔哩");
-    const input = await requireFile(page, 'input[type="file"]');
-    await input.setInputFiles(video);
+    const upload = page.locator(".upload-wrp .upload-area").filter({ hasText: "上传视频" });
+    try {
+      const [chooser] = await Promise.all([
+        page.waitForEvent("filechooser", { timeout: 30_000 }),
+        upload.click({ timeout: 30_000 }),
+      ]);
+      await chooser.setFiles(video, { timeout: 30_000 });
+    } catch (cause) {
+      throw new NeedsUser(
+        "未能通过 B 站投稿页选择视频，请打开发布页面检查上传入口或重新选择视频。",
+        { cause },
+      );
+    }
     await replaceText(
       page,
       page.locator('input[placeholder*="标题"], .video-title input, input.input-val').first(),
